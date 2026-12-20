@@ -108,22 +108,22 @@ long int requestEventTick;
 
 void receiveEvent(int howMany) {
   uint8_t rcv_data[2];  // max size 2, protocol defined
-  uint8_t rcv_idx;
+  int received = 0;
 
   if (Wire.available() < 1) return;
 
   receiveEventTick = millis();
 
-  rcv_idx = 0;
-  while (Wire.available())  // loop through all but the last
-  {
-    uint8_t c = Wire.read();  // receive byte as a character
-    rcv_data[rcv_idx] = c;
-    rcv_idx++;
-    if (rcv_idx >= 2) {
-      rcv_idx = 0;
-    }
+  while (Wire.available()) {
+    int c = Wire.read();
+    if (c < 0) return;
+    if (received < 2) rcv_data[received] = (uint8_t)c;
+    ++received;
   }
+  // Reject partial writes and overlong frames before dispatch. The host
+  // may use one or two bytes for a read, but a write always needs two.
+  if (received != howMany || received < 1 || received > 2 ||
+      ((rcv_data[0] & WRITE_MASK) && received != 2)) return;
 
   const bool is_write = (rcv_data[0] & WRITE_MASK);
   const uint8_t reg = (rcv_data[0] & ~WRITE_MASK);
