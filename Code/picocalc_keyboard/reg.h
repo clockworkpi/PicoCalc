@@ -20,6 +20,7 @@ enum reg_id
   REG_ID_C64_MTX = 0x0c,// read c64 matrix
   REG_ID_C64_JS = 0x0d, // joystick io bits
   REG_ID_OFF = 0x0e, // POWER OFF
+  REG_ID_STANDBY = 0x0f, // wake protocol
   REG_ID_LAST,
 };
 
