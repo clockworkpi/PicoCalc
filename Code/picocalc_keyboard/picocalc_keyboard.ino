@@ -19,6 +19,7 @@
 TwoWire Wire2 = TwoWire(CONFIG_PMU_SDA, CONFIG_PMU_SCL);
 bool pmu_flag = 0;
 uint8_t pmu_online = 0;
+static volatile uint8_t poweroff_delay_s = 0; // written by Wire, consumed in loop()
 uint8_t keycb_start = 0;
 
 uint8_t head_phone_status=LOW;
@@ -184,11 +185,9 @@ void receiveEvent(int howMany) {
       write_buffer_len = 2;
     }break;
     case REG_ID_OFF:{
-      if(is_write){
-        pmu_online = rcv_data[1];
-        if(pmu_online < 6){
-          pmu_online = 6;
-        }
+      if (is_write && howMany == 2 && !poweroff_delay_s) {
+        // Keep longer requests intact, including the original six seconds.
+        poweroff_delay_s = rcv_data[1] < 2 ? 2 : rcv_data[1];
       }
       write_buffer[0] = reg;
       write_buffer[1] = 1;
@@ -301,8 +300,8 @@ void check_pmu_int() {
 
   if (!pmu_online) return;
   
-  if(pmu_online > 1) {
-    delay(1000*pmu_online);
+  if (poweroff_delay_s) {
+    delay(1000UL * poweroff_delay_s);
     PMU.shutdown();
     return;
   }
