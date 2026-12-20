@@ -537,7 +537,7 @@ void setup() {
 
   pin = PA8;
   analogWriteFrequency(10000);
-  analogWrite(pin, 100);
+  analogWrite(pin, LCD_BACKLIGHT_STEP);
 
   keyboard_init();
   keyboard_set_key_callback(key_cb);

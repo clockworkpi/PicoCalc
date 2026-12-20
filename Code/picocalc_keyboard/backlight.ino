@@ -22,8 +22,11 @@ void lcd_backlight_update(int v) {
 
   val = reg_get_value(REG_ID_BKL);
   val += v;
-  val = ( val / LCD_BACKLIGHT_STEP ) * LCD_BACKLIGHT_STEP;
-  if(val < LCD_BACKLIGHT_STEP) val =  LCD_BACKLIGHT_STEP;
+  // Zero is a real off level. Preserve the old quantisation for nonzero
+  // requests, including 1..15, and saturate repeated Alt+, at zero.
+  if (val <= 0) val = 0;
+  else if (val < LCD_BACKLIGHT_STEP) val = LCD_BACKLIGHT_STEP;
+  else val = (val / LCD_BACKLIGHT_STEP) * LCD_BACKLIGHT_STEP;
   if(val > 240) val = 240;
  
   analogWriteFrequency(10000); 
