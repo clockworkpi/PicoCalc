@@ -629,6 +629,9 @@ void loop() {
   standbyExpireProbe();
   updateIndicators(false);
   if (standbyActive()) {
+    // Mute the speaker amps until the host acknowledges wake or cancels.
+    // check_hp_det() samples the jack again on the first awake pass.
+    digitalWrite(PA14, LOW);
     // Keep Wire and the power-key IRQ live. The F1 HAL accounts for elapsed
     // milliseconds at 10 Hz. Use the normal time base for all PMU transfers.
     receiveEventTick = requestEventTick = millis();
