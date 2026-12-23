@@ -3,11 +3,9 @@
 
 ## LCD backlight
 
-Press `Alt+,` to dim the LCD backlight one step at a time until it turns
-off. Press `Alt+.` to turn it back on at level 16. At power-on the
-controller starts at 16 until the host applies its settings.
-The host can also write zero to `REG_ID_BKL` over I²C. The keyboard
-backlight is independent.
+Press `Alt+,` to dim the LCD backlight. Repeat to turn it off.
+Press `Alt+.` to turn it back on at level 16. Host firmware can also
+turn the backlight off by writing zero to `REG_ID_BKL`.
  
 ## Libraries
 * https://github.com/stm32duino/Arduino_Core_STM32/
