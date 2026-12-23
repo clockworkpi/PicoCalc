@@ -12,6 +12,15 @@ uint8_t fifo_count(void)
   return fifo_self.count;
 }
 
+bool fifoPowerPending(void)
+{
+  for (uint8_t i = 0; i < fifo_self.count; ++i) {
+    const fifo_item &k = fifo_self.fifo[(fifo_self.read_idx + i) % FIFO_SIZE];
+    if ((uint8_t)k.key == KEY_POWER && k.state == KEY_STATE_PRESSED) return true;
+  }
+  return false;
+}
+
 void fifo_flush(void)
 {
   fifo_self.write_idx = 0;

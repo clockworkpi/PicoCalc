@@ -14,10 +14,11 @@
 #include "port.h"
 #include "reg.h"
 #include "battery.h"
+#include "standby.h"
 
 #define DEBUG_UART
 TwoWire Wire2 = TwoWire(CONFIG_PMU_SDA, CONFIG_PMU_SCL);
-bool pmu_flag = 0;
+volatile bool pmu_flag = 0;
 uint8_t pmu_online = 0;
 uint8_t keycb_start = 0;
 
@@ -74,6 +75,7 @@ void lock_cb(bool caps_changed, bool num_changed) {
 static void key_cb(char key, enum key_state state) {
   bool do_int = false;
 
+  if (standbyActive()) return;
   if(keycb_start == 0){
      fifo_flush();
      return;
@@ -89,6 +91,13 @@ static void key_cb(char key, enum key_state state) {
   // state, reg_get_value(REG_ID_BKL));
 #endif
 
+  // ARM runs in Wire's IRQ. Never let it flush a half-written FIFO item.
+  uint32_t mask = __get_PRIMASK();
+  noInterrupts();
+  if (standbyActive()) {
+    __set_PRIMASK(mask);
+    return;
+  }
   const struct fifo_item item = {key, state};
   if (!fifo_enqueue(item)) {
     if (reg_is_bit_set(REG_ID_CFG, CFG_OVERFLOW_INT)) {
@@ -100,11 +109,11 @@ static void key_cb(char key, enum key_state state) {
     if (reg_is_bit_set(REG_ID_CFG, CFG_OVERFLOW_ON)) fifo_enqueue_force(item);
   }
 
-  //Serial1.println(key);
+  __set_PRIMASK(mask);
 }
 
-long int receiveEventTick;
-long int requestEventTick;
+volatile uint32_t receiveEventTick;
+volatile uint32_t requestEventTick;
 
 void receiveEvent(int howMany) {
   uint8_t rcv_data[2];  // max size 2, protocol defined
@@ -132,7 +141,16 @@ void receiveEvent(int howMany) {
   write_buffer[1] = 0;
   write_buffer_len = 2;
   
+  // Ordinary traffic means the host has restarted or changed firmware.
+  // Drop a stale handshake even when the previous ACK was lost.
+  if (reg != REG_ID_STANDBY && standbyState != ST_READY) standbyCancel();
   switch (reg) {
+    case REG_ID_STANDBY:
+      if (pmu_online == 1 && keycb_start && (howMany == 2 || (!is_write && howMany == 1))) {
+        write_buffer[0] = reg;
+        write_buffer[1] = standbyRegister(is_write, is_write ? rcv_data[1] : 0);
+      }
+      break;
     case REG_ID_VER: {
       write_buffer[0] = 0;
       write_buffer[1] = BIOSVERSION;
@@ -282,20 +300,6 @@ void printPMU() {
   Serial1.println();
 }
 
-void sync_bat(){
-  int pcnt;
-  pcnt = PMU.getBatteryPercent();
-    //Serial1.print("check_pmu_int:  ");Serial1.print(pcnt);Serial1.println();
-  if (pcnt < 0) {  // disconnect
-    pcnt = 0;
-  } else {  // battery connected
-    if (PMU.isCharging()) {
-      bitSet(pcnt, 7);
-    }
-  }
-  reg_set_value(REG_ID_BAT,pcnt);
-}
-
 void check_pmu_int() {
   int pcnt;
 
@@ -309,17 +313,7 @@ void check_pmu_int() {
 
   if (time_uptime_ms() - run_time > 20000) {
     run_time = millis();  // reset time
-    pcnt = PMU.getBatteryPercent();
-    //Serial1.print("check_pmu_int:  ");Serial1.print(pcnt);Serial1.println();
-    if (pcnt < 0) {  // disconnect
-      pcnt = 0;
-    } else {  // battery connected
-      if (PMU.isCharging()) {
-        bitSet(pcnt, 7);
-      }
-      low_bat();
-    }
-    reg_set_value(REG_ID_BAT,pcnt);
+    low_bat();
   }
 
   if (pmu_flag) {
@@ -386,8 +380,9 @@ void check_pmu_int() {
 
     if (PMU.isPekeyShortPressIrq()) {
       Serial1.println("isPekeyShortPress");
-      // enterPmuSleep();
-      key_cb(KEY_POWER,KEY_STATE_PRESSED);//send a KEY_POWER to i2c 
+      noInterrupts();
+      if (!standbyPress()) key_cb(KEY_POWER, KEY_STATE_PRESSED);
+      interrupts();
 
       Serial1.print("Read pmu data buffer .");
       uint8_t data[4] = {0};
@@ -594,7 +589,6 @@ void setup() {
   
   run_time = 0;
   keycb_start = 1;
-  sync_bat();
   low_bat();
   //printf("Start pico");
 }
@@ -632,8 +626,29 @@ void ResetI2CBus()
 
 void loop() {
   check_pmu_int();
+  standbyExpireProbe();
+  updateIndicators(false);
+  if (standbyActive()) {
+    // Mute the speaker amps until the host acknowledges wake or cancels.
+    // check_hp_det() samples the jack again on the first awake pass.
+    digitalWrite(PA14, LOW);
+    // Keep Wire and the power-key IRQ live. The F1 HAL accounts for elapsed
+    // milliseconds at 10 Hz. Use the normal time base for all PMU transfers.
+    receiveEventTick = requestEventTick = millis();
+    const HAL_TickFreqTypeDef normal = HAL_GetTickFreq();
+    if (standbyState == ST_GPIO) HAL_SetTickFreq(HAL_TICK_FREQ_10HZ);
+    noInterrupts();
+    if (!pmu_flag && standbyActive()) {
+      __DSB();
+      __WFI();
+    }
+    interrupts();
+    __ISB();
+    HAL_SetTickFreq(normal);
+    return;
+  }
   keyboard_process();
-  if (millis() > 10000) { 
+  if (!standbyActive() && millis() > 10000) {
     if ( ((millis() - receiveEventTick) > 2500) || ((millis() - requestEventTick) > 2500)  )
     {
       ResetI2CBus();
