@@ -9,8 +9,6 @@ To learn how to compile and flash, please visit [wiki](https://github.com/clockw
 
 ## Software shutdown
 
-Save your work before shutting down. The host writes the delay in seconds
-to `REG_ID_OFF` (I²C register `0x0e`). Requests for zero or one second
-still wait two seconds. Longer delays are honored. The controller ignores
-further requests during the countdown. This minimum applies only to
-software requests. A long press of ON/OFF still shuts down the PicoCalc.
+In one I²C write to address `0x1f`, send `0x8e` followed by the delay
+in seconds. The controller waits at least two seconds and ignores
+further shutdown requests during the countdown.
