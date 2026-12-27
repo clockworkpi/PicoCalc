@@ -361,14 +361,22 @@ void check_pmu_int() {
     if (PMU.isBatWorkUnderTemperatureIrq()) {
       Serial1.println("isBatWorkUnderTemperature");
     }
-    if (PMU.isVbusInsertIrq()) {
+    // XPowers stores a failed INTSTS2 read (-1) as 0xff. Recheck
+    // only this byte, preserving the other two interrupt groups.
+    // Keep XPowers' enable masks and ignore a second ambiguous sample.
+    uint32_t confirmed = status;
+    if ((status & 0xff00u) == 0xff00u) {
+      const int sample = PMU.readRegister(XPOWERS_AXP2101_INTSTS2);
+      confirmed = (sample < 0 || sample == 0xff) ? 0 : (uint32_t)sample << 8;
+    }
+    if ((confirmed & XPOWERS_AXP2101_VBUS_INSERT_IRQ) && PMU.isVbusInsertIrq()) {
       Serial1.println("isVbusInsert");
     }
-    if (PMU.isVbusRemoveIrq()) {
+    if ((confirmed & XPOWERS_AXP2101_VBUS_REMOVE_IRQ) && PMU.isVbusRemoveIrq()) {
       Serial1.println("isVbusRemove");
       stop_chg();
     }
-    if (PMU.isBatInsertIrq()) {
+    if ((confirmed & XPOWERS_AXP2101_BAT_INSERT_IRQ) && PMU.isBatInsertIrq()) {
       pcnt = PMU.getBatteryPercent();
       if (pcnt < 0) {  // disconnect
         pcnt = 0;
@@ -378,13 +386,13 @@ void check_pmu_int() {
       reg_set_value(REG_ID_BAT,pcnt);
       Serial1.println("isBatInsert");
     }
-    if (PMU.isBatRemoveIrq()) {
+    if ((confirmed & XPOWERS_AXP2101_BAT_REMOVE_IRQ) && PMU.isBatRemoveIrq()) {
       reg_set_value(REG_ID_BAT,0);
       Serial1.println("isBatRemove");
       stop_chg();
     }
 
-    if (PMU.isPekeyShortPressIrq()) {
+    if ((confirmed & XPOWERS_AXP2101_PKEY_SHORT_IRQ) && PMU.isPekeyShortPressIrq()) {
       Serial1.println("isPekeyShortPress");
       // enterPmuSleep();
       key_cb(KEY_POWER,KEY_STATE_PRESSED);//send a KEY_POWER to i2c 
@@ -401,7 +409,7 @@ void check_pmu_int() {
       printPMU();
     }
 
-    if (PMU.isPekeyLongPressIrq()) {
+    if ((confirmed & XPOWERS_AXP2101_PKEY_LONG_IRQ) && PMU.isPekeyLongPressIrq()) {
       Serial1.println("isPekeyLongPress");
       //Serial1.println("write pmu data buffer .");
       //uint8_t data[4] = {1, 2, 3, 4};
@@ -412,10 +420,10 @@ void check_pmu_int() {
       PMU.shutdown();
     }
 
-    if (PMU.isPekeyNegativeIrq()) {
+    if ((confirmed & XPOWERS_AXP2101_PKEY_NEGATIVE_IRQ) && PMU.isPekeyNegativeIrq()) {
       Serial1.println("isPekeyNegative");
     }
-    if (PMU.isPekeyPositiveIrq()) {
+    if ((confirmed & XPOWERS_AXP2101_PKEY_POSITIVE_IRQ) && PMU.isPekeyPositiveIrq()) {
       Serial1.println("isPekeyPositive");
     }
 
