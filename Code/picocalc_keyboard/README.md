@@ -13,8 +13,11 @@ warn of 1% or less. While charging, green stays on and yellow blinks.
 
 ### Host firmware
 
-For GP9 wake or I²C polling, request zero for both backlights. Use the
-[standby protocol](standby.h) only if I²C register `0x0f` returns `0f d0`.
+For GP9 wake or I²C polling, first check that `0f` returns `0f d0`.
+Turn off the keyboard backlight (`8A 00`) and dim the LCD (`85 00`,
+level 16). If `29` returns `29 B0`, you can turn the LCD backlight off
+with `A9 00` instead. Then use the [standby protocol](standby.h).
+All wire values are hexadecimal.
 
 ## Libraries
 * https://github.com/stm32duino/Arduino_Core_STM32/

@@ -18,8 +18,9 @@
 
 #define DEBUG_UART
 TwoWire Wire2 = TwoWire(CONFIG_PMU_SDA, CONFIG_PMU_SCL);
+// Both flags are shared between the main loop and interrupt handlers.
 volatile bool pmu_flag = 0;
-uint8_t pmu_online = 0;
+volatile uint8_t pmu_online = 0; // 0 offline, 1 ready, >1 shutdown delay in seconds
 uint8_t keycb_start = 0;
 
 uint8_t head_phone_status=LOW;
@@ -119,7 +120,8 @@ void receiveEvent(int howMany) {
   uint8_t rcv_data[2];  // max size 2, protocol defined
   uint8_t rcv_idx;
 
-  if (Wire.available() < 1) return;
+  const int frameSize = Wire.available();
+  if (frameSize < 1) return;
 
   receiveEventTick = millis();
 
@@ -135,18 +137,17 @@ void receiveEvent(int howMany) {
   }
 
   const bool is_write = (rcv_data[0] & WRITE_MASK);
-  const uint8_t reg = (rcv_data[0] & ~WRITE_MASK);
+  // Route malformed frames to the default (empty) reply, never to a command.
+  const bool valid = frameSize == howMany && frameSize <= 2 && (!is_write || frameSize == 2);
+  const uint8_t reg = valid ? (rcv_data[0] & ~WRITE_MASK) : 0;
 
   write_buffer[0] = 0;
   write_buffer[1] = 0;
   write_buffer_len = 2;
   
-  // Ordinary traffic means the host has restarted or changed firmware.
-  // Drop a stale handshake even when the previous ACK was lost.
-  if (reg != REG_ID_STANDBY && standbyState != ST_READY) standbyCancel();
   switch (reg) {
     case REG_ID_STANDBY:
-      if (pmu_online == 1 && keycb_start && (howMany == 2 || (!is_write && howMany == 1))) {
+      if (pmu_online == 1 && keycb_start) {
         write_buffer[0] = reg;
         write_buffer[1] = standbyRegister(is_write, is_write ? rcv_data[1] : 0);
       }
@@ -226,6 +227,10 @@ void receiveEvent(int howMany) {
       write_buffer_len = 2;
     } break;
   }
+  // A restarted host resumes ordinary register traffic. Capability
+  // probes outside the register array must not release the wake line.
+  if (reg >= REG_ID_VER && reg < REG_ID_STANDBY && standbyState != ST_READY)
+    standbyCancel();
 }
 
 //-this is after receiveEvent-------------------------------
