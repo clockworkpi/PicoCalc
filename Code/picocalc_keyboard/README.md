@@ -10,5 +10,12 @@ To learn how to compile and flash, please visit [wiki](https://github.com/clockw
 ## Software shutdown
 
 In one I²C write to address `0x1f`, send `0x8e` followed by the delay
-in seconds. The controller waits at least two seconds and ignores
-further shutdown requests during the countdown.
+in seconds. As before, the controller waits at least six seconds and
+uses the last requested delay received before the countdown starts.
+
+For a two-second delay, save your work first. Select `28` and check
+for the exact reply `28 A2`. Only then send `A8 02` once in a single
+write (reply `28 02`). A pending request cannot be shortened or restarted
+by this command. If the probe fails, use the original command. If the
+write result is uncertain, do not send a second request. All wire values
+are hexadecimal.

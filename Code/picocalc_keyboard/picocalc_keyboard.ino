@@ -20,6 +20,8 @@ TwoWire Wire2 = TwoWire(CONFIG_PMU_SDA, CONFIG_PMU_SCL);
 bool pmu_flag = 0;
 uint8_t pmu_online = 0;
 static volatile uint8_t poweroff_delay_s = 0; // written by Wire, consumed in loop()
+static const uint8_t FAST_OFF_SECONDS = 2;
+static volatile bool poweroff_started = false;
 uint8_t keycb_start = 0;
 
 uint8_t head_phone_status=LOW;
@@ -111,7 +113,8 @@ void receiveEvent(int howMany) {
   uint8_t rcv_data[2];  // max size 2, protocol defined
   uint8_t rcv_idx;
 
-  if (Wire.available() < 1) return;
+  const int available = Wire.available();
+  if (available < 1) return;
 
   receiveEventTick = millis();
 
@@ -133,6 +136,9 @@ void receiveEvent(int howMany) {
   write_buffer[1] = 0;
   write_buffer_len = 2;
   
+  // An overlong frame wraps the two-byte buffer. Never dispatch it.
+  if (available != howMany || available > 2 || (is_write && available != 2)) return;
+
   switch (reg) {
     case REG_ID_VER: {
       write_buffer[0] = 0;
@@ -184,15 +190,28 @@ void receiveEvent(int howMany) {
       write_buffer[1] = js_bits;
       write_buffer_len = 2;
     }break;
+    case REG_ID_FAST_OFF: {
+      if (!pmu_online || !keycb_start || poweroff_delay_s) break;
+      if (!is_write) {
+        write_buffer[0] = reg;
+        write_buffer[1] = 0xa2;
+      } else if (rcv_data[1] == FAST_OFF_SECONDS) {
+        poweroff_delay_s = FAST_OFF_SECONDS;
+        write_buffer[0] = reg;
+        write_buffer[1] = FAST_OFF_SECONDS;
+      }
+    } break;
     case REG_ID_OFF:{
-      if (is_write && howMany == 2 && !poweroff_delay_s) {
-        // Keep longer requests intact, including the original six seconds.
-        poweroff_delay_s = rcv_data[1] < 2 ? 2 : rcv_data[1];
+      if (poweroff_delay_s == FAST_OFF_SECONDS) break;
+      if (is_write && !poweroff_started) {
+        // The last legacy request before the countdown wins.
+        poweroff_delay_s = rcv_data[1] < 6 ? 6 : rcv_data[1];
       }
       write_buffer[0] = reg;
       write_buffer[1] = 1;
     }break;
     case REG_ID_RST:{
+      if (poweroff_delay_s == FAST_OFF_SECONDS) break;
       if(is_write){
         delay(rcv_data[1]*1000); 
       }else{
@@ -301,7 +320,11 @@ void check_pmu_int() {
   if (!pmu_online) return;
   
   if (poweroff_delay_s) {
-    delay(1000UL * poweroff_delay_s);
+    // A shutdown retry must not start a second countdown.
+    if (!poweroff_started) {
+      poweroff_started = true;
+      delay(1000UL * poweroff_delay_s);
+    }
     PMU.shutdown();
     return;
   }
