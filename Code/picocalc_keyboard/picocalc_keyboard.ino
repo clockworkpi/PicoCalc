@@ -107,31 +107,34 @@ long int receiveEventTick;
 long int requestEventTick;
 
 void receiveEvent(int howMany) {
+  // A rejected frame must not replay the previous reply.
+  write_buffer[0] = write_buffer[1] = 0;
+  write_buffer_len = 2;
+
   uint8_t rcv_data[2];  // max size 2, protocol defined
   uint8_t rcv_idx;
 
-  if (Wire.available() < 1) return;
+  const int frameSize = Wire.available();
+  if (frameSize < 1) return;
 
   receiveEventTick = millis();
 
   rcv_idx = 0;
-  while (Wire.available())  // loop through all but the last
-  {
-    uint8_t c = Wire.read();  // receive byte as a character
-    rcv_data[rcv_idx] = c;
-    rcv_idx++;
-    if (rcv_idx >= 2) {
-      rcv_idx = 0;
-    }
+  while (rcv_idx < sizeof(rcv_data) && Wire.available()) {
+    const int c = Wire.read();
+    if (c < 0) return;
+    rcv_data[rcv_idx++] = (uint8_t)c;
+  }
+  if (Wire.available() || rcv_idx != frameSize) {
+    while (Wire.available()) Wire.read();
+    return;
   }
 
   const bool is_write = (rcv_data[0] & WRITE_MASK);
-  const uint8_t reg = (rcv_data[0] & ~WRITE_MASK);
+  // Route malformed frames to the default (empty) reply, never to a command.
+  const bool valid = frameSize == howMany && frameSize <= 2 && (!is_write || frameSize == 2);
+  const uint8_t reg = valid ? (rcv_data[0] & ~WRITE_MASK) : 0;
 
-  write_buffer[0] = 0;
-  write_buffer[1] = 0;
-  write_buffer_len = 2;
-  
   switch (reg) {
     case REG_ID_VER: {
       write_buffer[0] = 0;
