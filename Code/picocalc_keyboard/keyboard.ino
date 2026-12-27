@@ -169,7 +169,7 @@ static void transition_to(struct list_item * const p_item, const enum key_state 
               }             
             }
             
-            if(next_state == KEY_STATE_RELEASED) {
+            if(!standbyActive() && next_state == KEY_STATE_RELEASED) {
               if(chr ==','){
                 lcd_backlight_update(-LCD_BACKLIGHT_STEP);
               }else if(chr =='.'){
@@ -285,6 +285,14 @@ void keyboard_process(void)
 {
   struct port_config port_init;
   js_bits = 0xff;
+  // Forget pre-sleep modifiers without losing Caps Lock or Num Lock.
+  // A key held through wake must first be released, including Alt shortcuts.
+  const bool draining = standbyDrain;
+  bool anyPressed = false;
+  if (draining) {
+    memset(self.list, 0, sizeof(self.list));
+    memset(self.mods, 0, sizeof(self.mods));
+  }
   
   if ((time_uptime_ms() - self.last_process_time) <= KEY_POLL_TIME)
     return;
@@ -312,6 +320,8 @@ void keyboard_process(void)
         }       
         col_value |= row_bit;
       }
+      anyPressed |= pressed;
+      if (draining || standbyActive()) continue;
       const int32_t key_idx = (int32_t)((r * NUM_OF_COLS) + c);
 
       int32_t list_idx = -1;
@@ -370,6 +380,8 @@ void keyboard_process(void)
         js_bits |= (1<<btn_bts);
       }
     }
+    anyPressed |= pressed;
+    if (draining || standbyActive()) continue;
     int8_t list_idx = -1;
     for (int8_t i = 0; i < KEY_LIST_SIZE; ++i) {
       if (self.list[i].p_entry != &((const struct entry*)btn_entries)[b])
@@ -400,6 +412,7 @@ void keyboard_process(void)
   }
 #endif
   io_matrix[8] = 0xFF;
+  if (draining && !anyPressed && !standbyActive()) standbyDrain = false;
   self.last_process_time = time_uptime_ms();
 }
 
