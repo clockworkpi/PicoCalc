@@ -110,6 +110,10 @@ void receiveEvent(int howMany) {
   uint8_t rcv_data[2];  // max size 2, protocol defined
   int received = 0;
 
+  // A rejected frame must not replay the previous reply.
+  write_buffer[0] = 0;
+  write_buffer[1] = 0;
+  write_buffer_len = 2;
   if (Wire.available() < 1) return;
 
   receiveEventTick = millis();
@@ -128,10 +132,6 @@ void receiveEvent(int howMany) {
   const bool is_write = (rcv_data[0] & WRITE_MASK);
   const uint8_t reg = (rcv_data[0] & ~WRITE_MASK);
 
-  write_buffer[0] = 0;
-  write_buffer[1] = 0;
-  write_buffer_len = 2;
-  
   switch (reg) {
     case REG_ID_VER: {
       write_buffer[0] = 0;
