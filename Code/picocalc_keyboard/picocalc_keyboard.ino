@@ -17,9 +17,14 @@
 
 #define DEBUG_UART
 TwoWire Wire2 = TwoWire(CONFIG_PMU_SDA, CONFIG_PMU_SCL);
-bool pmu_flag = 0;
-uint8_t pmu_online = 0;
+// Both flags are shared between the main loop and interrupt handlers.
+volatile bool pmu_flag = 0;
+volatile uint8_t pmu_online = 0; // 0 offline, 1 ready, >1 shutdown delay in seconds
 uint8_t keycb_start = 0;
+// Command only, outside the register array.
+static const uint8_t REG_ID_FAST_OFF = 0x28;
+static const uint8_t FAST_OFF_SECONDS = 2;
+static volatile bool poweroff_started = false;
 
 uint8_t head_phone_status=LOW;
 
@@ -110,7 +115,8 @@ void receiveEvent(int howMany) {
   uint8_t rcv_data[2];  // max size 2, protocol defined
   uint8_t rcv_idx;
 
-  if (Wire.available() < 1) return;
+  const int frameSize = Wire.available();
+  if (frameSize < 1) return;
 
   receiveEventTick = millis();
 
@@ -126,7 +132,9 @@ void receiveEvent(int howMany) {
   }
 
   const bool is_write = (rcv_data[0] & WRITE_MASK);
-  const uint8_t reg = (rcv_data[0] & ~WRITE_MASK);
+  // Route malformed frames to the default (empty) reply, never to a command.
+  const bool valid = frameSize == howMany && frameSize <= 2 && (!is_write || frameSize == 2);
+  const uint8_t reg = valid ? (rcv_data[0] & ~WRITE_MASK) : 0;
 
   write_buffer[0] = 0;
   write_buffer[1] = 0;
@@ -183,17 +191,31 @@ void receiveEvent(int howMany) {
       write_buffer[1] = js_bits;
       write_buffer_len = 2;
     }break;
+    case REG_ID_FAST_OFF: {
+      if (pmu_online != 1 || !keycb_start) break;
+#ifdef PICOCALC_STANDBY_H
+      if (standbyState != ST_READY) break;
+#endif
+      if (!is_write) {
+        write_buffer[0] = reg;
+        write_buffer[1] = 0xa2;
+      } else if (rcv_data[1] == FAST_OFF_SECONDS) {
+        pmu_online = FAST_OFF_SECONDS;
+        write_buffer[0] = reg;
+        write_buffer[1] = FAST_OFF_SECONDS;
+      }
+    } break;
     case REG_ID_OFF:{
-      if(is_write){
-        pmu_online = rcv_data[1];
-        if(pmu_online < 6){
-          pmu_online = 6;
-        }
+      if (pmu_online == FAST_OFF_SECONDS) break;
+      if (is_write && !poweroff_started) {
+        // The last legacy request before the countdown wins.
+        pmu_online = rcv_data[1] < 6 ? 6 : rcv_data[1];
       }
       write_buffer[0] = reg;
       write_buffer[1] = 1;
     }break;
     case REG_ID_RST:{
+      if (pmu_online == FAST_OFF_SECONDS) break;
       if(is_write){
         delay(rcv_data[1]*1000); 
       }else{
@@ -301,8 +323,12 @@ void check_pmu_int() {
 
   if (!pmu_online) return;
   
-  if(pmu_online > 1) {
-    delay(1000*pmu_online);
+  if (pmu_online > 1) {
+    // A shutdown retry must not start a second countdown.
+    if (!poweroff_started) {
+      poweroff_started = true;
+      delay(1000UL * pmu_online);
+    }
     PMU.shutdown();
     return;
   }
