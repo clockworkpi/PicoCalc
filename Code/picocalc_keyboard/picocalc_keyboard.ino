@@ -110,7 +110,8 @@ void receiveEvent(int howMany) {
   uint8_t rcv_data[2];  // max size 2, protocol defined
   uint8_t rcv_idx;
 
-  if (Wire.available() < 1) return;
+  const int available = Wire.available();
+  if (available < 1) return;
 
   receiveEventTick = millis();
 
@@ -132,6 +133,9 @@ void receiveEvent(int howMany) {
   write_buffer[1] = 0;
   write_buffer_len = 2;
   
+  // An overlong frame wraps the two-byte buffer. Never dispatch it.
+  if (available != howMany || available > 2 || (is_write && available != 2)) return;
+
   switch (reg) {
     case REG_ID_VER: {
       write_buffer[0] = 0;
@@ -142,9 +146,20 @@ void receiveEvent(int howMany) {
       write_buffer[0] = (uint8_t)item.state;
       write_buffer[1] = (uint8_t)item.key;
     } break;
+    case REG_ID_LCD_OFF: {
+      if (!is_write) {
+        write_buffer[0] = reg;
+        write_buffer[1] = 0xb0;
+      } else if (rcv_data[1] == 0) {
+        reg_set_value(REG_ID_BKL, 0);
+        lcd_backlight_update(0);
+        write_buffer[0] = reg;
+      }
+    } break;
     case REG_ID_BKL: {
       if (is_write) {
-        reg_set_value(REG_ID_BKL, rcv_data[1]);
+        // Old hosts can restore a saved zero at boot. Keep that visible.
+        reg_set_value(REG_ID_BKL, rcv_data[1] ? rcv_data[1] : LCD_BACKLIGHT_STEP);
         lcd_backlight_update(0);
       }
       write_buffer[0] = reg;
