@@ -39,7 +39,7 @@ void reg_init(void)
   regs[REG_ID_CFG] = CFG_OVERFLOW_INT | CFG_KEY_INT | CFG_USE_MODS|CFG_REPORT_MODS ;
   regs[REG_ID_DEB] = 10;
   regs[REG_ID_FRQ] = 5;
-  regs[REG_ID_BKL] = LCD_BACKLIGHT_STEP*2;
+  regs[REG_ID_BKL] = LCD_BACKLIGHT_STEP;  // visible until the host restores its settings
   regs[REG_ID_BK2] = 0;
   regs[REG_ID_BAT] = 0; //default .no battery ,no charging
 }
