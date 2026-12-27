@@ -110,8 +110,8 @@ void receiveEvent(int howMany) {
   uint8_t rcv_data[2];  // max size 2, protocol defined
   uint8_t rcv_idx;
 
-  const int available = Wire.available();
-  if (available < 1) return;
+  const int frameSize = Wire.available();
+  if (frameSize < 1) return;
 
   receiveEventTick = millis();
 
@@ -127,15 +127,14 @@ void receiveEvent(int howMany) {
   }
 
   const bool is_write = (rcv_data[0] & WRITE_MASK);
-  const uint8_t reg = (rcv_data[0] & ~WRITE_MASK);
+  // Route malformed frames to the default (empty) reply, never to a command.
+  const bool valid = frameSize == howMany && frameSize <= 2 && (!is_write || frameSize == 2);
+  const uint8_t reg = valid ? (rcv_data[0] & ~WRITE_MASK) : 0;
 
   write_buffer[0] = 0;
   write_buffer[1] = 0;
   write_buffer_len = 2;
   
-  // An overlong frame wraps the two-byte buffer. Never dispatch it.
-  if (available != howMany || available > 2 || (is_write && available != 2)) return;
-
   switch (reg) {
     case REG_ID_VER: {
       write_buffer[0] = 0;
